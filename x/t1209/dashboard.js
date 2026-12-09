@@ -1,5 +1,4 @@
 import { CONNECTORS } from './connectors/index.js';
-import { LOGIN_URLS, keepLogin } from './connectors/base.js';
 import * as S from './storage.js';
 import { mountNaver } from './naver_ui.js';
 import { filterDays, sumField, sumChannels, dayTotal, aggTotal, aggValue, accountsOf, normalizeResult, dupAccounts, foreignTotals, fmtForeign, isKrw } from './calc.js';
@@ -65,54 +64,16 @@ async function fetchAll(granted){
   const settings=await S.getSettings();const en=settings.enabled||{};
   const to=new Date();to.setDate(to.getDate()-1);const from=new Date(to);from.setDate(from.getDate()-29);
   let feed=null;try{const F=await import('./feed.js');feed=await F.feedConfig();if(feed){let blob=null;try{$('msg').textContent='서버에서 최신 수익 조회 중… (1~2분)';const t=await F.triggerRefresh();if(t&&t.blob)blob=t.blob;$('msg').textContent='';}catch(e){$('msg').textContent='서버 즉시 갱신 실패 → 마지막 자동 갱신 값 사용 ('+e.message+')';}await F.runFeed(feed,blob);}}catch(e){await S.setMeta('shopconnect',{lastError:'서버 피드: '+e.message});}
-  keepLogin.on=true;const need=[];
-  try{for(const c of CONNECTORS){ if(en[c.key]===false||c.serverOnly) continue;
+  for(const c of CONNECTORS){ if(en[c.key]===false||c.serverOnly) continue;
     if(feed&&(c.key==='shopconnect'||c.key==='adpost'))continue;
-    if(await fetchOne(c,settings,from,to)==='login')need.push(c.key);
-  }}finally{keepLogin.on=false;}
-  await load();fillAcc();rng(30);drawConn();
-  if(need.length){$('msg').textContent='로그인이 필요한 채널: '+need.map(k=>CONNECTORS.find(c=>c.key===k).name).join(', ')+' → 열린 로그인 탭에서 로그인한 뒤 연결 상태의 [다시 확인]을 눌러 주세요.';focusLogin(need[0]);}
-}
-// 12/06: 채널 1개 가져오기. 결과 상태를 meta.state(ok|login|error)에 저장 → 연결 상태 카드
-async function fetchOne(c,settings,from,to){
-  if(c.key==='shopconnect'&&settings.multiNaver){ // 11/30: 열린 탭 대신 저장된 네이버 아이디들로 가져오기(결과는 아래 네이버 계정 칸·카드에 표시)
-    const {naverAccounts=[]}=await chrome.storage.local.get('naverAccounts');const ids=naverAccounts.map(a=>a.id);
-    if(ids.length){await chrome.runtime.sendMessage({type:'naverFetch',ids});return 'bg';}}
-  try{const r=normalizeResult(await c.fetchData({from:ymd(from),to:ymd(to),settings}));await S.saveResult(c.key,r);await S.setMeta(c.key,{lastFetch:new Date().toLocaleString('ko-KR')+' ('+r.account.label+')',lastError:null,state:'ok'});
-    const t=keepLogin.tabs[c.key];if(t){delete keepLogin.tabs[c.key];try{await chrome.tabs.remove(t);}catch(_){}} return 'ok';}
-  catch(e){const login=e&&e.code==='LOGIN';await S.setMeta(c.key,{lastError:e.message,state:login?'login':'error'});
-    if(login&&!keepLogin.tabs[c.key]&&LOGIN_URLS[c.key]){try{keepLogin.tabs[c.key]=(await chrome.tabs.create({url:LOGIN_URLS[c.key],active:false})).id;}catch(_){}}
-    return login?'login':'error';}
-}
-// 로그인 탭을 앞으로(팝업은 닫히지만 가져온 값은 이미 저장됨)
-async function focusLogin(k){const id=keepLogin.tabs[k];try{if(id){const t=await chrome.tabs.update(id,{active:true});await chrome.windows.update(t.windowId,{focused:true});}else await chrome.tabs.create({url:LOGIN_URLS[k],active:true});}catch(_){try{await chrome.tabs.create({url:LOGIN_URLS[k],active:true});}catch(__){}}}
-const LOCAL=()=>CONNECTORS.filter(c=>!c.serverOnly);
-function stateOf(k){const m=meta[k]||{};if(m.state==='login'||(!m.state&&m.lastError&&/로그인/.test(m.lastError)))return 'login';if(m.state==='error'||(!m.state&&m.lastError))return 'error';if(m.state==='ok'||m.lastFetch)return 'ok';return 'none';}
-function drawConn(){
-  const box=$('connBox');if(!box)return;const en=cfg.enabled||{};
-  const rows=LOCAL().filter(c=>en[c.key]!==false).map(c=>{const s=stateOf(c.key),m=meta[c.key]||{};
-    const st=s==='ok'?'<span class="okc">✅ 연결됨</span>':s==='login'?'<span class="err">🔑 로그인 필요</span>':s==='error'?'<span class="err" title="'+esc(m.lastError||'')+'">⚠️ 오류</span>':'<span style="color:#889">아직 확인 안 함</span>';
-    const why=s==='error'?'<div class="st err">'+esc(m.lastError||'')+'</div>':'';
-    const btn=(s!=='ok'?'<button data-login="'+c.key+'">로그인하기</button> ':'')+'<button data-recheck="'+c.key+'">다시 확인</button>';
-    return '<div class="conn"><b>'+esc(c.name)+'</b> '+st+' <span class="cb">'+btn+'</span>'+why+'</div>';}).join('');
-  box.innerHTML='<b style="font-size:15px">연결 상태</b> <small style="color:#889">로그인한 뒤 [다시 확인]을 누르면 그 채널만 다시 가져와요</small>'+(rows||'<div class="st">켜진 채널이 없어요(설정에서 켜기)</div>');
-}
-async function recheck(k){const c=CONNECTORS.find(x=>x.key===k);if(!c)return;
-  const settings=await S.getSettings();const to=new Date();to.setDate(to.getDate()-1);const from=new Date(to);from.setDate(from.getDate()-29);
-  $('msg').textContent=c.name+' 확인 중…';keepLogin.on=true;let r;try{r=await fetchOne(c,settings,from,to);}finally{keepLogin.on=false;}
-  await load();fillAcc();rng(30);drawConn();
-  $('msg').textContent=r==='ok'?c.name+' 연결됨 ✅':r==='login'?c.name+': 아직 로그인이 안 돼 있어요. 로그인 탭에서 로그인 후 다시 확인을 눌러 주세요.':r==='bg'?c.name+': 네이버 계정별로 가져오는 중(아래 네이버 계정 칸 확인)':c.name+' 오류: '+((meta[k]||{}).lastError||'');
-  if(r==='login')focusLogin(k);}
-// 12/06: 처음 설치(저장된 데이터 없음)면 맨 위 시작 안내
-function drawOnboard(){
-  const box=$('onboard');if(!box)return;
-  if(MOCK||Object.keys(db).length||Object.keys(agg).length||localStorage.getItem('onboardDone')==='1'){box.innerHTML='';return;}
-  const en=cfg.enabled||{};
-  box.innerHTML='<div class="card sec onboard"><b style="font-size:16px">👋 처음 오셨네요! 3단계만 하면 돼요</b>'
-   +'<div class="step"><b>① 쓰는 채널 체크</b><div class="obl">'+LOCAL().map(c=>'<label><input type="checkbox" data-en="'+c.key+'" '+(en[c.key]===false?'':'checked')+'> '+esc(c.name)+'</label>').join('')+'</div></div>'
-   +'<div class="step"><b>② 채널별 로그인</b> <small>이 브라우저에서 각 사이트에 로그인돼 있어야 가져올 수 있어요</small><div class="obl">'+LOCAL().filter(c=>en[c.key]!==false).map(c=>'<button data-login="'+c.key+'">'+esc(c.name)+' 로그인</button>').join(' ')+'</div>'
-   +'<div class="st">쿠팡파트너스 API 키는 <b>선택</b>이에요(없어도 로그인만으로 가져와요). <a href="options.html" target="_blank">설정에서 입력</a></div></div>'
-   +'<div class="step"><b>③ 가져오기</b> <button id="obFetch">가져오기</button> <button id="obClose" style="background:none;border:0;color:#889;cursor:pointer">안내 닫기</button></div></div>';
+    if(c.key==='shopconnect'&&!settings.multiNaver){ /* 기본: 열린(로그인된) 쇼핑커넥트 탭 1개로 조회 */ }
+    else if(c.key==='shopconnect'){ // 11/30: 열린 탭 대신 저장된 네이버 아이디들로 가져오기(결과는 아래 네이버 계정 칸·카드에 표시)
+      const {naverAccounts=[]}=await chrome.storage.local.get('naverAccounts');const ids=naverAccounts.map(a=>a.id);
+      if(ids.length){await chrome.runtime.sendMessage({type:'naverFetch',ids});continue;}}
+    try{const r=normalizeResult(await c.fetchData({from:ymd(from),to:ymd(to),settings}));await S.saveResult(c.key,r);await S.setMeta(c.key,{lastFetch:new Date().toLocaleString('ko-KR')+' ('+r.account.label+')',lastError:null});}
+    catch(e){await S.setMeta(c.key,{lastError:e.message});}
+  }
+  await load();fillAcc();rng(30);
 }
 async function init(){
   if(MOCK){$('naverBox').innerHTML='<b style="font-size:15px">네이버 계정 (쇼핑커넥트)</b><div class="f">tjgnltjq <small style="color:#889">스페이스 971868340081376 · 완료</small> <button>가져오기</button></div><div class="f"><input type="text" placeholder="네이버 아이디" style="width:60%;padding:6px"> <button>추가 후 가져오기</button> <button>전체 가져오기</button></div>';const m=mock();db=m.db;agg=m.agg;accs=m.accs;calcDup();meta={adpost:{lastError:'애드포스트 연동은 준비 중이에요(조회 API 확인 필요).'}};$('at').textContent='미리보기(목업 데이터)';}
@@ -125,19 +86,6 @@ async function init(){
   document.querySelectorAll('[data-r]').forEach(b=>b.onclick=()=>rng(+b.dataset.r));
   $('f').onchange=()=>{if($('t').value&&$('f').value>$('t').value)$('t').value=$('f').value;draw();try{$('t').showPicker();}catch(_){} };$('t').onchange=()=>{if($('f').value&&$('t').value<$('f').value)$('f').value=$('t').value;draw();};$('custom').onclick=()=>{$('f').focus();try{$('f').showPicker();}catch(_){}};
   $('fetchBtn').onclick=()=>MOCK?($('msg').textContent='미리보기 모드에선 가져오기를 하지 않아요.'):fetchAll(askPerms()).catch(e=>$('msg').textContent=/permission|host/i.test(e.message)?'권한 허용 필요: 설정에서 채널 권한을 허용해 주세요. ('+e.message+')':e.message);
-  fillAcc();rng(30);drawConn();drawOnboard();
-  // 연결 상태·시작 안내 버튼(위임). 로그인 탭은 새 탭으로(팝업 닫힘)
-  document.body.addEventListener('click',async e=>{
-    const L=e.target.closest('[data-login]');if(L){chrome.tabs.create({url:LOGIN_URLS[L.dataset.login]});return;}
-    const R=e.target.closest('[data-recheck]');if(R){if(MOCK){$('msg').textContent='미리보기 모드에선 가져오기를 하지 않아요.';return;}
-      const k=R.dataset.recheck;const H={coupang:['https://partners.coupang.com/*'],shopconnect:['https://brandconnect.naver.com/*'],adpost:['https://adpost.naver.com/*'],adsense:['https://adsense.google.com/*'],tenping:['https://tenping.kr/*']}[k];
-      const g=H&&chrome.permissions?chrome.permissions.request({origins:H}).catch(()=>false):Promise.resolve(true); // 제스처 유지 위해 await 전에 호출
-      if(!(await g)){$('msg').textContent='권한 허용 필요: 팝업에서 [허용]을 눌러야 가져올 수 있어요.';return;}
-      recheck(k).catch(x=>$('msg').textContent=x.message);return;}
-    if(e.target.id==='obFetch'){$('fetchBtn').click();return;}
-    if(e.target.id==='obClose'){localStorage.setItem('onboardDone','1');drawOnboard();return;}
-  });
-  document.body.addEventListener('change',async e=>{const i=e.target.closest('[data-en]');if(!i)return;
-    const s=await S.getSettings();s.enabled={...(s.enabled||{}),[i.dataset.en]:i.checked};await S.saveSettings(s);cfg=s;drawOnboard();drawConn();});
+  fillAcc();rng(30);
 }
 init();
