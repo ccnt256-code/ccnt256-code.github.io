@@ -1,0 +1,57 @@
+{
+  "manifest_version": 3,
+  "name": "블로그 수익 모아보기",
+  "short_name": "수익 모아보기",
+  "version": "0.1.0",
+  "description": "애드센스·애드포스트·쿠팡파트너스·쇼핑커넥트·텐핑 수익을 한 화면에. 데이터는 내 브라우저에만 저장됩니다.",
+  "action": {
+    "default_popup": "dashboard.html",
+    "default_title": "블로그 수익 모아보기"
+  },
+  "options_page": "options.html",
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "permissions": [
+    "storage",
+    "identity",
+    "scripting",
+    "cookies",
+    "alarms"
+  ],
+  "host_permissions": [
+    "https://*.naver.com/*",
+    "https://adsense.googleapis.com/*",
+    "https://raw.githubusercontent.com/*",
+    "https://tenping.kr/*"
+  ],
+  "optional_host_permissions": [
+    "https://partners.coupang.com/*",
+    "https://brandconnect.naver.com/*",
+    "https://adpost.naver.com/*",
+    "https://adsense.google.com/*",
+    "https://adsense.googleapis.com/*",
+    "https://api-gateway.coupang.com/*",
+    "https://nid.naver.com/*",
+    "https://*.naver.com/*",
+    "https://tenping.kr/*"
+  ],
+  "oauth2": {
+    "client_id": "326628497709-ogsdgffpj7tgg74iejih22chkc30m547.apps.googleusercontent.com",
+    "scopes": [
+      "https://www.googleapis.com/auth/adsense.readonly"
+    ]
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'self'"
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "optional_permissions": [
+    "cookies"
+  ]
+}
