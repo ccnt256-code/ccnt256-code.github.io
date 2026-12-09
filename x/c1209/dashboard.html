@@ -1,0 +1,12 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>블로그 수익 모아보기</title><link rel="stylesheet" href="dashboard.css"><script src="lib/chart.umd.js"></script></head><body>
+<header><h1>💰 블로그 수익 모아보기<br><small id="at"></small></h1><button id="fetchBtn">가져오기</button><a id="optLink" href="options.html" target="_blank">설정</a></header>
+<div class="wrap"><div id="onboard"></div><div id="msg"></div><div class="tog" id="tog"></div><div class="accrow"><label for="acc">계정</label><select id="acc"></select></div>
+<div class="accrow period"><label>기간</label><input type="date" id="f"> ~ <input type="date" id="t"> <button data-r="7">7일</button> <button data-r="30">30일</button> <button data-r="9999">전체</button> <button id="custom">직접 설정</button></div>
+<div class="kpi"><div class="card big"><span>이번 달 수익</span><b id="kBig"></b></div><div class="card"><span>기간 합계(일별 기록)</span><b id="kRev"></b></div><div class="card"><span>애드센스 이번 달</span><b id="kUsd" title="외화, 환산 안 함"></b></div><div class="card"><span>클릭</span><b id="kClk"></b></div>
+<div class="card"><span>주문·구매</span><b id="kOrd"></b></div><span id="kMonWrap" hidden><b id="kMon"></b></span><span hidden><b id="kDays"></b></span></div>
+<div class="card sec"><span>채널별 수익 (조회 기간)</span><canvas id="c1" height="110"></canvas></div>
+<div class="card sec"><span>일별 클릭 추이</span><canvas id="c2" height="110"></canvas></div>
+<div class="card sec"><span>일별 수익 (선택 기간)</span><canvas id="c4" height="110"></canvas><div id="tbl"></div><div id="tblMore" class="more"></div></div>
+<div class="card sec" id="naverBox"></div><div class="card sec"><span>계정별 이번 달 집계 (플랫폼 월 집계 원값)</span><div id="mtbl"></div></div><details class="card sec" id="detailBox"><summary style="cursor:pointer;font-weight:bold;font-size:15px">채널별 상세 (출처·마지막 가져오기) <small style="color:#889">눌러서 펼치기/접기</small></summary><div id="detail" style="margin-top:8px"></div></details><div class="card sec" id="connBox"></div><p style="font-size:11px;color:#889">데이터는 이 브라우저(chrome.storage.local)에만 저장돼요. 숫자는 각 플랫폼 응답 원값 그대로(계산은 합계·기간합만). 못 가져온 값은 0이 아니라 '확인 불가'. 금액 단위: 원(KRW), 부가세 포함 여부는 각 플랫폼 표시 기준을 따름.</p></div>
+<script type="module" src="dashboard.js"></script></body></html>
