@@ -1,0 +1,47 @@
+// 고급 기능: 서버 연동 피드 (12/02). 내 서버가 대신 조회한 쇼핑커넥트·애드포스트 원본을 암호화 파일로 받아
+// 이 확장의 파서 그대로 저장 → 브라우저 네이버 로그인을 바꾸지 않음. 주소·키는 설정(고급)에만, 외부 전송 없음.
+import * as shop from './connectors/shopconnect.js';
+import * as ad from './connectors/adpost.js';
+import * as lpc from './connectors/linkprice.js';
+import * as alc from './connectors/aliexpress.js';
+import * as amc from './connectors/amazon.js';
+import { normalizeResult } from './calc.js';
+import * as S from './storage.js';
+const hex=h=>new Uint8Array(h.match(/../g).map(x=>parseInt(x,16)));
+export async function feedConfig(){const s=await S.getSettings();if(s.feedUrl&&s.feedKey)return {url:s.feedUrl,key:s.feedKey};
+  try{const r=await fetch(chrome.runtime.getURL('feed_config.json'),{cache:'no-store'});if(r.ok){const j=await r.json();if(j.url&&j.key)return j;}}catch(_){}
+  return null;}
+export async function decrypt(b64,keyHex){const raw=Uint8Array.from(atob(b64.trim()),c=>c.charCodeAt(0));
+  const k=await crypto.subtle.importKey('raw',hex(keyHex),'AES-GCM',false,['decrypt']);
+  return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:raw.slice(0,12)},k,raw.slice(12))));}
+// 12/03: '가져오기' 누를 때 서버가 즉시 다시 조회(feed_config.json의 trigger·tkey 있을 때만). 결과(암호화)를 바로 받음.
+export async function triggerRefresh(){let c=null;try{const r=await fetch(chrome.runtime.getURL('feed_config.json'),{cache:'no-store'});if(r.ok)c=await r.json();}catch(_){}
+  if(!c||!c.trigger||!c.tkey)return null;
+  const ctl=new AbortController();const t=setTimeout(()=>ctl.abort(),300000);
+  try{const r=await fetch(c.trigger+'/refresh?k='+c.tkey+'&t='+Date.now(),{cache:'no-store',signal:ctl.signal});if(!r.ok)throw new Error('서버 즉시 갱신 HTTP '+r.status);return await r.json();}finally{clearTimeout(t);}}
+// 12/28: 일별 chart 필드 salesAmount가 월 summary commissionAmount 합과 같으면(콘서트 1495+419=1914) 커미션으로 간주
+export function chartIsComm(x,d){const rows=(x.chart&&x.chart.chart)||[];if(!x.summary||rows.some(c=>c.commissionAmount!=null))return false;const ms=d.monthStart||'';const sum=rows.filter(c=>String(c.startDate).slice(0,10)>=ms).reduce((a,c)=>a+(Number(c.salesAmount)||0),0);return sum>0&&sum===Number(x.summary.commissionAmount);}
+// 반환: {ok:[채널..], bad:[..], at}
+export async function runFeed(cfg,blob){cfg=cfg||await feedConfig();if(!cfg)return null;
+  let text=blob;
+  if(!text){const r=await fetch(cfg.url+(cfg.url.includes('?')?'&':'?')+'t='+Date.now(),{cache:'no-store'});
+  if(!r.ok)throw new Error('서버 피드 HTTP '+r.status);text=await r.text();}
+  const d=await decrypt(text,cfg.key);const stamp=new Date().toLocaleString('ko-KR')+' 서버('+String(d.at).slice(5,16).replace('T',' ')+' 수집)';
+  const okS=[],badS=[];
+  for(const x of d.shop||[]){if(!x.ok||!x.chart){badS.push(x.id);continue;}
+    const aggregates={};if(x.summary)aggregates['month:'+d.to.slice(0,7)]=shop.parseSummary(x.summary,d.monthStart,d.to);
+    await S.saveResult('shopconnect',normalizeResult({account:{id:'naver:'+x.id,label:x.id+' (스페이스 '+x.sid+')'},rows:shop.parseChart(x.chart,x.sid,chartIsComm(x,d)),aggregates}));okS.push(x.id);}
+  await S.setMeta('shopconnect',okS.length?{lastFetch:stamp+' ('+okS.join(', ')+')',lastError:badS.length?badS.join(', ')+' 서버 조회 실패':null}:{lastError:'서버 피드: 쇼핑커넥트 조회 실패'});
+  const a=d.adpost||{};
+  if(a.ok&&Array.isArray(a.list)){const rows=ad.aggregate(a.list);const ym=d.to.slice(0,7);const ma=ad.monthAgg(rows,ym,d.to);
+    await S.saveResult('adpost',normalizeResult({account:{id:'nid:'+a.id,label:'애드포스트 '+a.id},rows,aggregates:ma?{['month:'+ym]:ma}:{}}));
+    await S.setMeta('adpost',{lastFetch:stamp+' (애드포스트 '+a.id+')',lastError:null});}
+  else await S.setMeta('adpost',{lastError:'서버 피드: 애드포스트 조회 실패'+(a.err?' ('+a.err+')':'')});
+  // 12/02: 링크프라이스·알리익스프레스 (피드에 있을 때만; 옛 피드엔 없음)
+  const extra={};
+  for(const [k,c,lab] of [['linkprice',lpc,'링크프라이스'],['aliexpress',alc,'알리익스프레스'],['amazon',amc,'아마존']]){if(!(k in d))continue;
+    const r=c.parse(d[k]);extra[k]=!!r;
+    if(r){await S.saveResult(k,normalizeResult(r));await S.setMeta(k,{lastFetch:stamp+' ('+lab+')',lastError:null});}
+    else await S.setMeta(k,{lastError:'서버 피드: '+lab+' 조회 실패'+(d[k]&&d[k].error?' ('+d[k].error+')':'')});}
+  await chrome.storage.local.set({lastFeed:Date.now()});
+  return {ok:okS,bad:badS,adpost:!!a.ok,...extra,at:d.at};}

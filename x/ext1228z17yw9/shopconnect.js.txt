@@ -1,0 +1,41 @@
+// 네이버 쇼핑커넥트(브랜드커넥트 제휴). 사용자가 brandconnect.naver.com 에 로그인해 둔 탭에서 화면이 쓰는 조회 API 호출.
+// 엔드포인트(서버 scripts/earnings_collect.py 에서 동작 확인):
+//   GET gw-brandconnect.naver.com/affiliate/query/sales-performances/summary/chart?startDate&endDate&chartPeriod=DAY  → 일별(클릭 accessCnt)
+//   GET .../summary?startDate=월초&endDate=끝날  → 월 집계(commissionAmount, productOrderCnt, accessCnt, salesAmount)
+// 헤더 x-space-id = 주소의 스페이스 ID → 계정 식별자로 사용(네이버는 브라우저당 1계정 로그인).
+import { ConnectorError, num, ensureHost, runInTab } from './base.js';
+export const key='shopconnect', name='네이버 쇼핑커넥트', color='#03C75A', needs='brandconnect.naver.com 로그인 탭';
+export const source='쇼핑커넥트 판매실적 조회(gw-brandconnect.naver.com)', unit='원, 수익=commissionAmount 원값';
+// 일별 응답: 수익·주문 칸이 있을 때만 사용, 없으면 null(확인 불가)
+// 12/28: asComm=true면 chart엔 commissionAmount가 없고 salesAmount가 사실상 커미션인 응답(월 summary commissionAmount 합과 일치할 때만 feed.js가 켬)
+export function parseChart(j,sid,asComm){
+  const has=(c,k)=>Object.prototype.hasOwnProperty.call(c,k);
+  return (j.chart||[]).map(c=>({date:String(c.startDate).slice(0,10),clicks:has(c,'accessCnt')?num(c.accessCnt):null,
+    orders:has(c,'productOrderCnt')?num(c.productOrderCnt):null,revenue:has(c,'commissionAmount')?num(c.commissionAmount):(asComm&&has(c,'salesAmount')?num(c.salesAmount):null),
+    extra:{amount:has(c,'salesAmount')?num(c.salesAmount):null,space:sid}}));
+}
+export function parseSummary(j,from,to){
+  const g=k=>Object.prototype.hasOwnProperty.call(j||{},k)?num(j[k]):null;
+  return {from,to,clicks:g('accessCnt'),orders:g('productOrderCnt'),revenue:g('commissionAmount'),amount:g('salesAmount'),conversion:g('salesConversionRate'),updated:to,source:'summary'};
+}
+export async function fetchData({from,to,tabId}){
+  await ensureHost(['https://brandconnect.naver.com/*']);
+  const mStart=to.slice(0,8)+'01';
+  const { result } = await runInTab('https://brandconnect.naver.com/*','https://brandconnect.naver.com',
+    async (from,to,mStart)=>{
+      const sid=(location.pathname.match(/^\/(\d{6,})/)||[])[1];
+      if(!sid) return {error:'NO_SPACE'};
+      const G='https://gw-brandconnect.naver.com/affiliate/query/sales-performances';
+      const h={credentials:'include',headers:{accept:'application/json, text/plain, */*','x-space-id':sid}};
+      const a=await fetch(G+'/summary/chart?startDate='+from+'&endDate='+to+'&chartPeriod=DAY',h);
+      const b=await fetch(G+'/summary?startDate='+mStart+'&endDate='+to,h);
+      return {sid,status:a.status,body:await a.text(),sStatus:b.status,sBody:await b.text()};
+    },[from,to,mStart],tabId);
+  if(!result) throw new ConnectorError('API','탭에서 결과를 받지 못했어요.');
+  if(result.error==='NO_SPACE') throw new ConnectorError('NO_SPACE','쇼핑커넥트 판매 실적 화면(주소에 스페이스 번호가 있는 페이지)을 열어 주세요.');
+  if(result.status===401||result.status===403) throw new ConnectorError('LOGIN','네이버 로그인이 필요해요.');
+  if(result.status!==200) throw new ConnectorError('API','쇼핑커넥트 HTTP '+result.status);
+  const aggregates={};
+  if(result.sStatus===200) aggregates['month:'+to.slice(0,7)]=parseSummary(JSON.parse(result.sBody),mStart,to);
+  return {account:{id:'space:'+result.sid,label:'스페이스 '+result.sid},rows:parseChart(JSON.parse(result.body),result.sid),aggregates};
+}
